@@ -8,7 +8,7 @@
 [![Database](https://img.shields.io/badge/Storage-Offline_SQLite-f58220?style=for-the-badge&logo=sqlite&logoColor=white)](https://www.sqlite.org/)
 [![Compliance](https://img.shields.io/badge/Indian_Tax-Rule_18AB_%7C_Sec_135-1d4ed8?style=for-the-badge)](#3-indian-statutory--csr-compliance-engine)
 
-**Atria Societal Impact Projects (ASIP) — Semester 3 (IA-1) | Team Challengers**  
+**Atria Societal Impact Projects (ASIP) | Team Challengers**  
 *Atria Institute of Technology, Bengaluru*
 
 </div>
