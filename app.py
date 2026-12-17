@@ -1,3 +1,6 @@
+import streamlit as st
+import pandas as pd
+import random
 import random
 
 # --- 2. SYNTHETIC DATASET: ALL 100 DONORS (SIMULATED ONLY - ZERO REAL CWS PII) ---
