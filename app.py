@@ -48,15 +48,18 @@ def load_simulated_data(fx_rate: float) -> pd.DataFrame:
             currency = "INR"
             donor_type = "Institutional" if is_institutional else "Individual"
             if is_institutional:
-                name = f"CSR_Foundation_{i // 5} [SIMULATED]"
-                email = f"csr_foundation_{i // 5}@example.com"
+                idx = i // 5
+                name = f"CSR_Foundation_{idx} [SIMULATED]"
+                email = f"csr_foundation_{idx}@example.com"
                 amount_inr = float(random.choice([250000, 350000, 400000, 450000, 500000, 750000, 1000000]))
                 source = "Direct CSR"
                 category = "Major CSR Grant"
+                pan_number = f"AAACC{1000 + idx}F"
                 pan_status = "Verified"
                 compliance_status = "Sec 135 CSR Active"
                 tranche_status = random.choice(["Tranche 1 of 2 Disbursed", "Tranche 2 of 3 Disbursed", "Final Tranche Pending"])
                 uc_due = f"2027-0{random.randint(1, 3)}-15"
+                uc_status = random.choice(["UC Draft Ready", "Pending Finance Sign-Off", "Submitted"])
             else:
                 name = f"Supporter_{i} [SIMULATED]"
                 email = f"supporter_{i}@example.com"
@@ -64,10 +67,12 @@ def load_simulated_data(fx_rate: float) -> pd.DataFrame:
                 source = random.choice([s for s in indian_sources if s != "Direct CSR"])
                 category = "Mid-Level Supporter" if amount_inr >= 10000 else "Retail Donor"
                 missing_pan = (i % 7 == 0)
+                pan_number = "MISSING" if missing_pan else f"ABCPS{1000 + i}K"
                 pan_status = "Missing (UPI)" if missing_pan else "Verified"
                 compliance_status = "Flagged: Missing PAN (10BD)" if missing_pan else "80G / Form 10BD Ready"
                 tranche_status = "N/A"
                 uc_due = "N/A"
+                uc_status = "N/A"
             amount_usd = round(amount_inr / fx_rate, 2)
         else:
             region = "International"
@@ -80,10 +85,12 @@ def load_simulated_data(fx_rate: float) -> pd.DataFrame:
                 amount_usd = float(random.choice([5000, 10000, 15000, 20000, 25000]))
                 source = "Global Foundation Grant"
                 category = "International Grant"
+                pan_number = f"FTAX-{2000 + idx}"
                 pan_status = "Foreign Tax ID OK"
                 compliance_status = "FCRA Grant Active"
                 tranche_status = random.choice(["Grant Tranche 1 of 2", "Grant Tranche 2 of 2"])
                 uc_due = f"2027-0{random.randint(1, 3)}-28"
+                uc_status = random.choice(["UC Draft Ready", "Pending Board Review", "Submitted"])
             else:
                 name = f"Intl_Supporter_{idx} [SIMULATED]"
                 email = f"intl_supporter_{idx}@example.com"
@@ -91,10 +98,12 @@ def load_simulated_data(fx_rate: float) -> pd.DataFrame:
                 source = random.choice([s for s in intl_sources if s != "Global Foundation Grant"])
                 category = "Global Mid-Level" if amount_usd >= 500 else "Global Retail"
                 pending_kyc = (i % 6 == 0)
+                pan_number = "PENDING" if pending_kyc else f"PASS-{3000 + idx}"
                 pan_status = "Pending Passport ID" if pending_kyc else "Passport ID OK"
                 compliance_status = "Flagged: FCRA KYC Pending" if pending_kyc else "FCRA Verified"
                 tranche_status = "N/A"
                 uc_due = "N/A"
+                uc_status = "N/A"
             amount_inr = round(amount_usd * fx_rate, 2)
 
         rows.append({
@@ -110,10 +119,12 @@ def load_simulated_data(fx_rate: float) -> pd.DataFrame:
             "source": source,
             "email": email,
             "category": category,
+            "pan_number": pan_number,
             "pan_status": pan_status,
             "compliance_status": compliance_status,
             "tranche_status": tranche_status,
             "uc_due": uc_due,
+            "uc_status": uc_status,
         })
 
     return pd.DataFrame(rows)
@@ -195,7 +206,7 @@ with st.sidebar:
         st.session_state.authenticated = False
         st.rerun()
 
-# --- 5. MAIN DASHBOARD (ALL 5 ORIGINAL TABS + DUAL CURRENCY) ---
+# --- 5. MAIN DASHBOARD (ALL 5 TABS + PAN/10BD + UC CERTIFICATES + USD) ---
 st.title("🌿 CWS Donor Relationship Management (DRM)")
 st.caption(f"Workspace: **{active_scope}** | 1 USD = ₹{fx_rate:.2f} | Synthetic Data (`SIM_CWS_101`–`SIM_CWS_200`)")
 
@@ -203,8 +214,8 @@ tab1, tab2, tab3, tab4, tab5 = st.tabs([
     "📋 Donor 360° Directory",
     "📊 Giving Analytics & Cohorts",
     "🧠 AI Note Processing",
-    "⚖️ ReconcileFlow & Form 10BD",
-    "🏛️ GrantTrack 135 (CSR)",
+    "⚖️ ReconcileFlow & PAN / Form 10BD",
+    "🏛️ GrantTrack 135 (CSR & UC Certificates)",
 ])
 
 # TAB 1: Donor 360° Directory
@@ -217,7 +228,7 @@ with tab1:
         ]
 
     st.caption(f"Showing **{len(view_df)}** matching donor records")
-    cols = ["id", "name", "region", "donor_type", "program", "amount_inr", "amount_usd", "last_contact", "source", "category"]
+    cols = ["id", "name", "region", "donor_type", "program", "amount_inr", "amount_usd", "last_contact", "source", "category", "pan_number"]
     st.dataframe(view_df[cols], use_container_width=True, hide_index=True)
 
     with st.expander("🔎 View Specific Donor 360° Profile", expanded=True):
@@ -232,7 +243,7 @@ with tab1:
             c2.write(f"**Lifetime Total (INR):** ₹{d['amount_inr']:,.0f}")
             c2.write(f"**Lifetime Total (USD):** ${d['amount_usd']:,.2f}")
             c3.write(f"**Focus Area:** {d['program']}")
-            c3.write(f"**Acquisition:** {d['source']}")
+            c3.write(f"**PAN / Tax ID:** {d['pan_number']} ({d['pan_status']})")
             c3.write(f"**Compliance:** {d['compliance_status']}")
 
 # TAB 2: Giving Analytics & Cohorts
@@ -267,7 +278,7 @@ with tab3:
         )
         draft_reminder = (
             f"Follow up with {note_donor} within 7 days with the requested program update and "
-            "verify tax/KYC documentation before filing."
+            "verify PAN / KYC documentation before Form 10BD / FCRA filing."
         )
         edited_reminder = st.text_area("Suggested Follow-Up Reminder (Accept / Edit / Reject):", value=draft_reminder, height=80)
         b1, b2 = st.columns(2)
@@ -281,28 +292,69 @@ with tab3:
             st.write("**Staff-Reviewed Reminder Queue**")
             st.dataframe(pd.DataFrame(st.session_state.saved_notes), use_container_width=True, hide_index=True)
 
-# TAB 4: ReconcileFlow & Form 10BD / FCRA
+# TAB 4: ReconcileFlow & PAN Card / Form 10BD / FCRA
 with tab4:
-    st.subheader("ReconcileFlow: Form 10BD (Indian) & FCRA (International)")
+    st.subheader("ReconcileFlow: PAN Card Check, Form 10BD (Indian) & FCRA (International)")
     flagged = filtered_df[filtered_df["compliance_status"].str.contains("Flagged", case=False)]
-    c1, c2 = st.columns(2)
-    c1.metric("Records Ready", len(filtered_df) - len(flagged))
-    c2.metric("Flagged for KYC / PAN", len(flagged))
+    c1, c2, c3 = st.columns(3)
+    c1.metric("Records Compliant / Ready", len(filtered_df) - len(flagged))
+    c2.metric("Flagged (Missing PAN / KYC)", len(flagged))
+    c3.metric("Total Value at Risk (INR ₹)", f"₹{flagged['amount_inr'].sum():,.0f}")
+
+    show_flagged_only = st.checkbox("Show only flagged records (Missing PAN / Pending KYC)")
+    rec_df = flagged if show_flagged_only else filtered_df
     st.dataframe(
-        filtered_df[["id", "name", "region", "amount_inr", "amount_usd", "pan_status", "compliance_status"]],
+        rec_df[["id", "name", "region", "amount_inr", "amount_usd", "pan_number", "pan_status", "compliance_status"]],
         use_container_width=True,
         hide_index=True,
     )
 
-# TAB 5: GrantTrack 135 (CSR & Institutional Grants)
+    if not flagged.empty:
+        csv_data = flagged.to_csv(index=False).encode("utf-8")
+        st.download_button(
+            label="📥 Export Flagged PAN / KYC Exceptions (CSV)",
+            data=csv_data,
+            file_name="cws_flagged_pan_kyc_exceptions.csv",
+            mime="text/csv",
+        )
+
+# TAB 5: GrantTrack 135 (CSR Tranches & Utilization Certificates)
 with tab5:
-    st.subheader("GrantTrack 135: Institutional Tranches & Utilization Certificates")
+    st.subheader("GrantTrack 135: Institutional Tranches & Utilization Certificate (UC) Generator")
     inst_df = filtered_df[filtered_df["donor_type"] == "Institutional"]
     if inst_df.empty:
         st.info("No institutional donors in the current filter selection.")
     else:
         st.dataframe(
-            inst_df[["id", "name", "region", "program", "amount_inr", "amount_usd", "tranche_status", "uc_due"]],
+            inst_df[["id", "name", "region", "program", "amount_inr", "amount_usd", "tranche_status", "uc_due", "uc_status"]],
             use_container_width=True,
             hide_index=True,
+        )
+
+        st.divider()
+        st.subheader("📄 Generate Draft Utilization Certificate (UC)")
+        uc_id = st.selectbox("Select Institutional Grant for UC Draft:", inst_df["id"].tolist(), key="uc_donor")
+        grant = inst_df[inst_df["id"] == uc_id].iloc[0]
+
+        uc_text = (
+            f"UTILIZATION CERTIFICATE (DRAFT — SIMULATED DATA)\n"
+            f"--------------------------------------------------\n"
+            f"Organization: Centre for Wildlife Studies (CWS)\n"
+            f"Donor / Partner: {grant['name']} ({grant['id']})\n"
+            f"Region / Compliance Track: {grant['region']} — {grant['compliance_status']}\n"
+            f"Tax / Registration ID: {grant['pan_number']}\n"
+            f"Conservation Program: {grant['program']}\n"
+            f"Disbursed Amount (INR): ₹{grant['amount_inr']:,.2f}\n"
+            f"Disbursed Amount (USD): ${grant['amount_usd']:,.2f}\n"
+            f"Tranche Status: {grant['tranche_status']}\n"
+            f"UC Due Date: {grant['uc_due']}\n\n"
+            f"Certification: This draft certifies that the above grant allocation is designated "
+            f"solely for the specified conservation activities and awaits Finance Sign-Off.\n"
+        )
+        st.text_area("Draft Utilization Certificate Preview:", value=uc_text, height=260)
+        st.download_button(
+            label="📥 Download Draft UC (.txt)",
+            data=uc_text.encode("utf-8"),
+            file_name=f"{grant['id']}_draft_uc.txt",
+            mime="text/plain",
         )
