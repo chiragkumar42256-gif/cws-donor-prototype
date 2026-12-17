@@ -102,3 +102,207 @@ def load_simulated_data(fx_rate: float) -> pd.DataFrame:
             "name": name,
             "region": region,
             "donor_type": donor_type,
+            "program": program,
+            "currency": currency,
+            "amount_inr": amount_inr,
+            "amount_usd": amount_usd,
+            "last_contact": last_contact,
+            "source": source,
+            "email": email,
+            "category": category,
+            "pan_status": pan_status,
+            "compliance_status": compliance_status,
+            "tranche_status": tranche_status,
+            "uc_due": uc_due,
+        })
+
+    return pd.DataFrame(rows)
+
+# --- 3. LOGIN GATE (INDIAN vs INTERNATIONAL) ---
+if not st.session_state.authenticated:
+    _, center, _ = st.columns([1, 1.5, 1])
+    with center:
+        st.title("🌿 Centre for Wildlife Studies")
+        st.subheader("Donor Relationship Management (DRM) Portal")
+        st.info("⚠️ **Simulated Sandbox:** Uses only synthetic `SIM_CWS_` records. Zero live donor PII is stored.")
+
+        with st.form("cws_login"):
+            staff_name = st.text_input("Staff Name / Coordinator ID", value="CWS_Fundraising_Lead")
+            passcode = st.text_input("Workspace Passcode", type="password", value="cws2026")
+            scope = st.radio(
+                "Select Donor Ledger & Currency:",
+                [
+                    "🇮🇳 Indian Donors (INR ₹ | Form 10BD & 80G)",
+                    "🌍 International Donors (USD $ | FCRA Compliance)",
+                    "🌐 Consolidated View (INR ₹ & USD $)",
+                ],
+            )
+            if st.form_submit_button("Login to Workspace →", use_container_width=True):
+                if staff_name.strip() and passcode.strip():
+                    st.session_state.authenticated = True
+                    st.session_state.staff_user = staff_name.strip()
+                    st.session_state.donor_scope = scope
+                    st.rerun()
+                else:
+                    st.error("Enter both Staff Name and Passcode.")
+    st.stop()
+
+# --- 4. SIDEBAR & FILTERS ---
+with st.sidebar:
+    st.title("🌿 Centre for Wildlife Studies")
+    st.caption(f"User: **{st.session_state.staff_user}** | Offline-First Engine")
+
+    scope_options = [
+        "🇮🇳 Indian Donors (INR ₹ | Form 10BD & 80G)",
+        "🌍 International Donors (USD $ | FCRA Compliance)",
+        "🌐 Consolidated View (INR ₹ & USD $)",
+    ]
+    active_scope = st.selectbox(
+        "Active Ledger Scope",
+        scope_options,
+        index=scope_options.index(st.session_state.donor_scope),
+    )
+    st.session_state.donor_scope = active_scope
+
+    fx_rate = st.number_input("FX Rate (1 USD in ₹)", min_value=50.0, max_value=150.0, value=DEFAULT_FX_RATE, step=0.1)
+    df = load_simulated_data(fx_rate)
+
+    if "Indian" in active_scope:
+        scoped_df = df[df["region"] == "Indian"].copy()
+    elif "International" in active_scope:
+        scoped_df = df[df["region"] == "International"].copy()
+    else:
+        scoped_df = df.copy()
+
+    st.divider()
+    st.metric("Total Pledged (INR ₹)", f"₹{scoped_df['amount_inr'].sum():,.0f}")
+    st.metric("Total Pledged (USD $)", f"${scoped_df['amount_usd'].sum():,.2f}")
+    st.metric("Total Active Donors", len(scoped_df))
+    st.divider()
+
+    st.subheader("Filter Directory")
+    donor_type = st.radio("Donor Type", ["All", "Individual", "Institutional"])
+    programs = ["All"] + sorted(scoped_df["program"].unique().tolist())
+    focus = st.selectbox("Conservation Focus", programs)
+
+    filtered_df = scoped_df.copy()
+    if donor_type != "All":
+        filtered_df = filtered_df[filtered_df["donor_type"] == donor_type]
+    if focus != "All":
+        filtered_df = filtered_df[filtered_df["program"] == focus]
+
+    if st.button("🔒 Log Out / Switch Region", use_container_width=True):
+        st.session_state.authenticated = False
+        st.rerun()
+
+# --- 5. MAIN DASHBOARD (ALL 5 ORIGINAL TABS + DUAL CURRENCY) ---
+st.title("🌿 CWS Donor Relationship Management (DRM)")
+st.caption(f"Workspace: **{active_scope}** | 1 USD = ₹{fx_rate:.2f} | Synthetic Data (`SIM_CWS_101`–`SIM_CWS_200`)")
+
+tab1, tab2, tab3, tab4, tab5 = st.tabs([
+    "📋 Donor 360° Directory",
+    "📊 Giving Analytics & Cohorts",
+    "🧠 AI Note Processing",
+    "⚖️ ReconcileFlow & Form 10BD",
+    "🏛️ GrantTrack 135 (CSR)",
+])
+
+# TAB 1: Donor 360° Directory
+with tab1:
+    q = st.text_input("🔍 Quick Search by Name or ID:", placeholder="Type to filter...")
+    view_df = filtered_df.copy()
+    if q:
+        view_df = view_df[
+            view_df["name"].str.contains(q, case=False) | view_df["id"].str.contains(q, case=False)
+        ]
+
+    st.caption(f"Showing **{len(view_df)}** matching donor records")
+    cols = ["id", "name", "region", "donor_type", "program", "amount_inr", "amount_usd", "last_contact", "source", "category"]
+    st.dataframe(view_df[cols], use_container_width=True, hide_index=True)
+
+    with st.expander("🔎 View Specific Donor 360° Profile", expanded=True):
+        if not view_df.empty:
+            selected_id = st.selectbox("Select Donor ID", view_df["id"].tolist())
+            d = view_df[view_df["id"] == selected_id].iloc[0]
+            c1, c2, c3 = st.columns(3)
+            c1.write(f"**Name:** {d['name']}")
+            c1.write(f"**Email:** {d['email']}")
+            c1.write(f"**Region / Ledger:** {d['region']} ({d['currency']})")
+            c2.write(f"**Category:** {d['category']}")
+            c2.write(f"**Lifetime Total (INR):** ₹{d['amount_inr']:,.0f}")
+            c2.write(f"**Lifetime Total (USD):** ${d['amount_usd']:,.2f}")
+            c3.write(f"**Focus Area:** {d['program']}")
+            c3.write(f"**Acquisition:** {d['source']}")
+            c3.write(f"**Compliance:** {d['compliance_status']}")
+
+# TAB 2: Giving Analytics & Cohorts
+with tab2:
+    st.subheader("Program & Region Giving Breakdown")
+    col_a, col_b = st.columns(2)
+    with col_a:
+        st.write("**Total Giving by Program (INR ₹)**")
+        st.bar_chart(filtered_df.groupby("program")["amount_inr"].sum())
+    with col_b:
+        st.write("**Total Giving by Program (USD $)**")
+        st.bar_chart(filtered_df.groupby("program")["amount_usd"].sum())
+
+    cohort_tbl = (
+        filtered_df.groupby(["region", "category"], as_index=False)[["amount_inr", "amount_usd"]]
+        .sum()
+        .sort_values("amount_inr", ascending=False)
+    )
+    st.write("**Cohort Summary (INR ₹ & USD $)**")
+    st.dataframe(cohort_tbl, use_container_width=True, hide_index=True)
+
+# TAB 3: AI Note Processing (Human-in-the-Loop)
+with tab3:
+    st.subheader("AI Call Note Capture & Human-Reviewed Follow-Up")
+    st.caption("Nothing is sent to a donor automatically. All suggestions stay as drafts for staff review.")
+    if not filtered_df.empty:
+        note_donor = st.selectbox("Link Note to Donor Profile:", filtered_df["id"].tolist(), key="note_donor")
+        raw_note = st.text_area(
+            "Coordinator Call / Event Note:",
+            value="[SIMULATED] Spoke with donor about quarterly Wild Seve updates. Donor requested tax receipt confirmation.",
+            height=100,
+        )
+        draft_reminder = (
+            f"Follow up with {note_donor} within 7 days with the requested program update and "
+            "verify tax/KYC documentation before filing."
+        )
+        edited_reminder = st.text_area("Suggested Follow-Up Reminder (Accept / Edit / Reject):", value=draft_reminder, height=80)
+        b1, b2 = st.columns(2)
+        if b1.button("✅ Accept & Save to Staff Queue"):
+            st.session_state.saved_notes.append({"donor_id": note_donor, "note": raw_note, "reminder": edited_reminder, "status": "Approved Draft"})
+            st.success(f"Saved human-reviewed reminder for {note_donor}.")
+        if b2.button("❌ Reject Suggestion"):
+            st.warning("Suggestion discarded. No action logged.")
+
+        if st.session_state.saved_notes:
+            st.write("**Staff-Reviewed Reminder Queue**")
+            st.dataframe(pd.DataFrame(st.session_state.saved_notes), use_container_width=True, hide_index=True)
+
+# TAB 4: ReconcileFlow & Form 10BD / FCRA
+with tab4:
+    st.subheader("ReconcileFlow: Form 10BD (Indian) & FCRA (International)")
+    flagged = filtered_df[filtered_df["compliance_status"].str.contains("Flagged", case=False)]
+    c1, c2 = st.columns(2)
+    c1.metric("Records Ready", len(filtered_df) - len(flagged))
+    c2.metric("Flagged for KYC / PAN", len(flagged))
+    st.dataframe(
+        filtered_df[["id", "name", "region", "amount_inr", "amount_usd", "pan_status", "compliance_status"]],
+        use_container_width=True,
+        hide_index=True,
+    )
+
+# TAB 5: GrantTrack 135 (CSR & Institutional Grants)
+with tab5:
+    st.subheader("GrantTrack 135: Institutional Tranches & Utilization Certificates")
+    inst_df = filtered_df[filtered_df["donor_type"] == "Institutional"]
+    if inst_df.empty:
+        st.info("No institutional donors in the current filter selection.")
+    else:
+        st.dataframe(
+            inst_df[["id", "name", "region", "program", "amount_inr", "amount_usd", "tranche_status", "uc_due"]],
+            use_container_width=True,
+            hide_index=True,
+        )
