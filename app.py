@@ -1,7 +1,24 @@
 import streamlit as st
 import pandas as pd
 import random
-import random
+
+st.set_page_config(
+    page_title="CWS Donor Relationship Management (DRM)",
+    page_icon="🌿",
+    layout="wide",
+)
+
+# --- 1. SESSION STATE ---
+if "authenticated" not in st.session_state:
+    st.session_state.authenticated = False
+if "donor_scope" not in st.session_state:
+    st.session_state.donor_scope = "🌐 Consolidated View (INR ₹ & USD $)"
+if "staff_user" not in st.session_state:
+    st.session_state.staff_user = ""
+if "saved_notes" not in st.session_state:
+    st.session_state.saved_notes = []
+
+DEFAULT_FX_RATE = 92.36  # 1 USD to INR (Dec 17, 2026 reference)
 
 # --- 2. SYNTHETIC DATASET: ALL 100 DONORS (SIMULATED ONLY - ZERO REAL CWS PII) ---
 @st.cache_data
@@ -19,7 +36,7 @@ def load_simulated_data(fx_rate: float) -> pd.DataFrame:
     rows = []
     for i in range(1, 101):
         is_international = i > 75  # 75 Indian (INR) + 25 International (USD) = 100 Donors
-        is_institutional = (i % 5 == 0)  # 20% Institutional (CSR / Global Trusts), 80% Individual
+        is_institutional = (i % 5 == 0)  # 20% Institutional, 80% Individual
         donor_id = f"SIM_CWS_{100 + i}"
         program = random.choice(programs)
         month = random.randint(4, 11)
@@ -85,18 +102,3 @@ def load_simulated_data(fx_rate: float) -> pd.DataFrame:
             "name": name,
             "region": region,
             "donor_type": donor_type,
-            "program": program,
-            "currency": currency,
-            "amount_inr": amount_inr,
-            "amount_usd": amount_usd,
-            "last_contact": last_contact,
-            "source": source,
-            "email": email,
-            "category": category,
-            "pan_status": pan_status,
-            "compliance_status": compliance_status,
-            "tranche_status": tranche_status,
-            "uc_due": uc_due,
-        })
-
-    return pd.DataFrame(rows)
