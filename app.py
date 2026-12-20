@@ -22,9 +22,9 @@ if "approved_receipts" not in st.session_state:
 
 DEFAULT_FX_RATE = 92.36  # 1 USD to INR (Dec 17, 2026 reference)
 
-# --- 2. SYNTHETIC DATASET: ALL 100 DONORS (SIMULATED ONLY - ZERO REAL CWS PII) ---
+# --- 2. SYNTHETIC DATASET: ALL 100 DONORS + CONVERSATION HISTORIES (ZERO REAL PII) ---
 @st.cache_data
-def load_simulated_data(fx_rate: float) -> pd.DataFrame:
+def load_simulated_data(fx_rate: float):
     random.seed(42)
     programs = [
         "Wild Seve (Conflict Relief)",
@@ -61,20 +61,21 @@ def load_simulated_data(fx_rate: float) -> pd.DataFrame:
     intl_sources = ["International Portal", "Global Foundation Grant", "Flodesk Global Campaign", "Wire Transfer"]
 
     rows = []
+    histories = {}
+
     for i in range(1, 101):
         is_international = i > 75  # 75 Indian (INR) + 25 International (USD)
-        is_institutional = (i % 5 == 0)  # 80% Individual (primary focus), 20% Institutional
+        is_institutional = (i % 5 == 0)  # 80% Individual, 20% Institutional
         donor_id = f"SIM_CWS_{100 + i}"
         program = random.choice(programs)
         assigned_staff = random.choice(staff_owners)
         last_sent_item = random.choice(sent_items)
 
-        # First & Last interaction dates (determines Active vs Inactive)
-        f_month = random.randint(1, 6)
+        f_month = random.randint(1, 5)
         f_day = random.randint(1, 28)
         first_interaction = f"2026-{f_month:02d}-{f_day:02d}"
 
-        is_active = (i % 3 != 0)  # ~67% Active, ~33% Inactive
+        is_active = (i % 3 != 0)
         if is_active:
             l_month = random.randint(9, 12)
             l_day = random.randint(1, 18)
@@ -101,20 +102,28 @@ def load_simulated_data(fx_rate: float) -> pd.DataFrame:
                 pan_number = f"AAACC{1000 + idx}F"
                 pan_status = "Verified"
                 compliance_status = "80G / Sec 135 Ready"
+                tranche_status = random.choice(["Tranche 1 of 2 Disbursed", "Tranche 2 of 3 Disbursed", "Final Tranche Pending"])
+                uc_due = f"2027-0{random.randint(1, 3)}-15"
+                uc_status = random.choice(["UC Draft Ready", "Pending Finance Sign-Off", "Submitted"])
             else:
                 name = f"Supporter_{i} [SIMULATED]"
                 email = f"supporter_{i}@example.com"
                 company_affiliation = random.choice(companies)
                 amount_inr = float(random.choice([1500, 2500, 3000, 5000, 7500, 10000, 15000, 25000]))
                 pitched_amount_inr = amount_inr + float(random.choice([2000, 5000, 10000, 25000]))
-                source = random.choice([s for s in indian_sources if s != "Direct Referral"] + ["Direct Referral"])
+                source = random.choice(indian_sources)
                 category = "Mid-Level Supporter" if amount_inr >= 10000 else "Individual Donor"
                 missing_pan = (i % 7 == 0)
                 pan_number = "MISSING" if missing_pan else f"ABCPS{1000 + i}K"
                 pan_status = "Missing (UPI)" if missing_pan else "Verified"
                 compliance_status = "Flagged: Missing PAN" if missing_pan else "80G Ready"
+                tranche_status = "N/A"
+                uc_due = "N/A"
+                uc_status = "N/A"
             amount_usd = round(amount_inr / fx_rate, 2)
             pitched_amount_usd = round(pitched_amount_inr / fx_rate, 2)
+            amt_label = f"₹{amount_inr:,.0f}"
+            pitch_label = f"₹{pitched_amount_inr:,.0f}"
         else:
             region = "International"
             currency = "USD"
@@ -131,6 +140,9 @@ def load_simulated_data(fx_rate: float) -> pd.DataFrame:
                 pan_number = f"FTAX-{2000 + idx}"
                 pan_status = "Foreign Tax ID OK"
                 compliance_status = "FCRA Verified"
+                tranche_status = random.choice(["Grant Tranche 1 of 2", "Grant Tranche 2 of 2"])
+                uc_due = f"2027-0{random.randint(1, 3)}-28"
+                uc_status = random.choice(["UC Draft Ready", "Pending Board Review", "Submitted"])
             else:
                 name = f"Intl_Supporter_{idx} [SIMULATED]"
                 email = f"intl_supporter_{idx}@example.com"
@@ -143,8 +155,13 @@ def load_simulated_data(fx_rate: float) -> pd.DataFrame:
                 pan_number = "PENDING" if pending_kyc else f"PASS-{3000 + idx}"
                 pan_status = "Pending Passport ID" if pending_kyc else "Passport ID OK"
                 compliance_status = "Flagged: FCRA KYC Pending" if pending_kyc else "FCRA Verified"
+                tranche_status = "N/A"
+                uc_due = "N/A"
+                uc_status = "N/A"
             amount_inr = round(amount_usd * fx_rate, 2)
             pitched_amount_inr = round(pitched_amount_usd * fx_rate, 2)
+            amt_label = f"${amount_usd:,.2f}"
+            pitch_label = f"${pitched_amount_usd:,.2f}"
 
         rows.append({
             "id": donor_id,
@@ -169,9 +186,39 @@ def load_simulated_data(fx_rate: float) -> pd.DataFrame:
             "pan_number": pan_number,
             "pan_status": pan_status,
             "compliance_status": compliance_status,
+            "tranche_status": tranche_status,
+            "uc_due": uc_due,
+            "uc_status": uc_status,
         })
 
-    return pd.DataFrame(rows)
+        # Build simulated multi-step conversation history for EACH donor
+        mid_month = min(f_month + 2, max(f_month, l_month))
+        mid_date = f"2026-{mid_month:02d}-{random.randint(1, 25):02d}"
+        histories[donor_id] = [
+            {
+                "date": first_interaction,
+                "channel": f"Inbound ({source})",
+                "staff": assigned_staff,
+                "summary": f"[SIMULATED] First interaction. Donor expressed interest in {program}.",
+                "sent_item": "Welcome Kit & Program Brochure PDF",
+            },
+            {
+                "date": mid_date,
+                "channel": "Email / Call",
+                "staff": assigned_staff,
+                "summary": f"[SIMULATED] Pitched {pitch_label} contribution for {program}. Received {amt_label}.",
+                "sent_item": "Thank You Receipt & Impact Snapshot",
+            },
+            {
+                "date": last_interaction,
+                "channel": "Follow-Up Call",
+                "staff": assigned_staff,
+                "summary": f"[SIMULATED] Latest check-in ({donor_status} donor). Confirmed receipt of prior update and discussed next steps.",
+                "sent_item": last_sent_item,
+            },
+        ]
+
+    return pd.DataFrame(rows), histories
 
 # --- 3. LOGIN GATE (INDIAN vs INTERNATIONAL) ---
 if not st.session_state.authenticated:
@@ -220,7 +267,7 @@ with st.sidebar:
     st.session_state.donor_scope = active_scope
 
     fx_rate = st.number_input("FX Rate (1 USD in ₹)", min_value=50.0, max_value=150.0, value=DEFAULT_FX_RATE, step=0.1)
-    df = load_simulated_data(fx_rate)
+    df, histories = load_simulated_data(fx_rate)
 
     if "Indian" in active_scope:
         scoped_df = df[df["region"] == "Indian"].copy()
@@ -265,17 +312,18 @@ k3.metric("Total Received (INR ₹)", f"₹{filtered_df['amount_inr'].sum():,.0f
 k4.metric("Total Received (USD $)", f"${filtered_df['amount_usd'].sum():,.2f}")
 k5.metric("Total Pitched (INR ₹)", f"₹{filtered_df['pitched_amount_inr'].sum():,.0f}")
 
-tab1, tab2, tab3, tab4, tab5 = st.tabs([
-    "📋 Donor 360° CRM Directory",
+tab1, tab2, tab3, tab4, tab5, tab6 = st.tabs([
+    "📋 Donor 360° & Full History",
     "📊 Active vs. Inactive Dashboard",
     "🧠 AI Note Processing",
-    "🧾 Thank You Receipts (Draft)",
+    "🧾 Thank You Receipts",
     "⚖️ PAN / Tax Check",
+    "🏛️ GrantTrack 135 (UC Certificates)",
 ])
 
-# TAB 1: Donor 360° CRM Directory
+# TAB 1: Donor 360° CRM Directory + FULL CONVERSATION HISTORY
 with tab1:
-    q = st.text_input("🔍 Quick Search by Name, ID, Company, or Staff:", placeholder="Type to filter...")
+    q = st.text_input("🔍 Quick Search by Name, ID, Company, or Staff:", placeholder="e.g. SIM_CWS_101...")
     view_df = filtered_df.copy()
     if q:
         view_df = view_df[
@@ -293,9 +341,9 @@ with tab1:
     ]
     st.dataframe(view_df[cols], use_container_width=True, hide_index=True)
 
-    with st.expander("🔎 View Specific Donor 360° Profile", expanded=True):
+    with st.expander("🔎 View Specific Donor 360° Profile & Full Conversation History", expanded=True):
         if not view_df.empty:
-            selected_id = st.selectbox("Select Donor ID", view_df["id"].tolist())
+            selected_id = st.selectbox("Select Donor ID to inspect full history", view_df["id"].tolist())
             d = view_df[view_df["id"] == selected_id].iloc[0]
             c1, c2, c3 = st.columns(3)
             c1.write(f"**Name:** {d['name']}")
@@ -310,6 +358,21 @@ with tab1:
             c3.write(f"**Received Amount:** ₹{d['amount_inr']:,.0f} (${d['amount_usd']:,.2f})")
             c3.write(f"**PAN / Tax ID:** {d['pan_number']} ({d['pan_status']})")
             c3.write(f"**Focus Area:** {d['program']}")
+
+            st.divider()
+            st.subheader(f"💬 Full Conversation & Interaction History — {selected_id}")
+            donor_history = list(histories.get(selected_id, []))
+            # Append any new human-reviewed notes saved for this donor during the session
+            for n in st.session_state.saved_notes:
+                if n["donor_id"] == selected_id:
+                    donor_history.append({
+                        "date": "2026-12-20",
+                        "channel": "AI Note Capture (Approved)",
+                        "staff": st.session_state.staff_user,
+                        "summary": f"{n['note']} | Reminder: {n['reminder']}",
+                        "sent_item": "Draft Pending Manual Dispatch",
+                    })
+            st.dataframe(pd.DataFrame(donor_history), use_container_width=True, hide_index=True)
 
 # TAB 2: Active vs. Inactive Dashboard
 with tab2:
@@ -333,7 +396,7 @@ with tab2:
 # TAB 3: AI Note Processing (Human-in-the-Loop)
 with tab3:
     st.subheader("Call Note Capture & Human-Reviewed Follow-Up")
-    st.caption("Nothing is sent to a donor automatically. All suggestions stay as drafts for staff review.")
+    st.caption("Accepted notes automatically appear in that donor's Full Conversation History in Tab 1.")
     if not filtered_df.empty:
         note_donor = st.selectbox("Link Note to Donor Profile:", filtered_df["id"].tolist(), key="note_donor")
         raw_note = st.text_area(
@@ -347,14 +410,14 @@ with tab3:
         )
         edited_reminder = st.text_area("Suggested Follow-Up Reminder (Accept / Edit / Reject):", value=draft_reminder, height=80)
         b1, b2 = st.columns(2)
-        if b1.button("✅ Accept & Save to Staff Queue"):
+        if b1.button("✅ Accept & Save to Donor History"):
             st.session_state.saved_notes.append({
                 "donor_id": note_donor,
                 "note": raw_note,
                 "reminder": edited_reminder,
                 "status": "Approved Draft",
             })
-            st.success(f"Saved human-reviewed reminder for {note_donor}.")
+            st.success(f"Saved note to {note_donor}'s conversation history. Nothing was sent automatically.")
         if b2.button("❌ Reject Suggestion"):
             st.warning("Suggestion discarded. No action logged.")
 
@@ -362,10 +425,10 @@ with tab3:
             st.write("**Staff-Reviewed Reminder Queue**")
             st.dataframe(pd.DataFrame(st.session_state.saved_notes), use_container_width=True, hide_index=True)
 
-# TAB 4: Thank You Receipts (Replaces Utilization Certificate workflow)
+# TAB 4: Thank You Receipts
 with tab4:
     st.subheader("Thank You Receipt Generator (Human-Reviewed Draft)")
-    st.caption("Prioritizes Thank You receipts over UCs. Review and approve manually before sending to any donor.")
+    st.caption("Review and approve manually before sending to any donor.")
     if not filtered_df.empty:
         rec_id = st.selectbox("Select Donor for Thank You Receipt:", filtered_df["id"].tolist(), key="rec_donor")
         donor = filtered_df[filtered_df["id"] == rec_id].iloc[0]
@@ -388,7 +451,7 @@ with tab4:
             f"Your support directly strengthens our field conservation work.\n\n"
             f"Warm regards,\n{donor['assigned_staff']} | Centre for Wildlife Studies\n"
         )
-        edited_receipt = st.text_area("Editable Thank You Receipt Draft:", value=receipt_text, height=280)
+        edited_receipt = st.text_area("Editable Thank You Receipt Draft:", value=receipt_text, height=260)
         c1, c2 = st.columns(2)
         if c1.button("✅ Mark Receipt Approved for Manual Sending"):
             st.session_state.approved_receipts.append({
@@ -398,7 +461,7 @@ with tab4:
                 "amount_inr": donor["amount_inr"],
                 "status": "Approved for Manual Send",
             })
-            st.success(f"Approved Thank You receipt draft for {donor['id']}. No email was sent automatically.")
+            st.success(f"Approved Thank You receipt draft for {donor['id']}.")
         c2.download_button(
             label="📥 Download Thank You Receipt Draft (.txt)",
             data=edited_receipt.encode("utf-8"),
@@ -431,4 +494,45 @@ with tab5:
             data=flagged.to_csv(index=False).encode("utf-8"),
             file_name="cws_flagged_pan_kyc_exceptions.csv",
             mime="text/csv",
+        )
+
+# TAB 6: GrantTrack 135 (CSR Tranches & Utilization Certificates)
+with tab6:
+    st.subheader("GrantTrack 135: Institutional Tranches & Utilization Certificate (UC) Generator")
+    inst_df = scoped_df[scoped_df["donor_type"] == "Institutional"]
+    if inst_df.empty:
+        st.info("No institutional donors in the current ledger scope.")
+    else:
+        st.dataframe(
+            inst_df[["id", "name", "region", "program", "amount_inr", "amount_usd", "tranche_status", "uc_due", "uc_status"]],
+            use_container_width=True,
+            hide_index=True,
+        )
+
+        st.divider()
+        st.subheader("📄 Generate Draft Utilization Certificate (UC)")
+        uc_id = st.selectbox("Select Institutional Grant for UC Draft:", inst_df["id"].tolist(), key="uc_donor")
+        grant = inst_df[inst_df["id"] == uc_id].iloc[0]
+
+        uc_text = (
+            f"UTILIZATION CERTIFICATE (DRAFT — SIMULATED DATA)\n"
+            f"--------------------------------------------------\n"
+            f"Organization: Centre for Wildlife Studies (CWS)\n"
+            f"Donor / Partner: {grant['name']} ({grant['id']})\n"
+            f"Region / Compliance Track: {grant['region']} — {grant['compliance_status']}\n"
+            f"Tax / Registration ID: {grant['pan_number']}\n"
+            f"Conservation Program: {grant['program']}\n"
+            f"Disbursed Amount (INR): ₹{grant['amount_inr']:,.2f}\n"
+            f"Disbursed Amount (USD): ${grant['amount_usd']:,.2f}\n"
+            f"Tranche Status: {grant['tranche_status']}\n"
+            f"UC Due Date: {grant['uc_due']}\n\n"
+            f"Certification: This draft certifies that the above grant allocation is designated "
+            f"solely for the specified conservation activities and awaits Finance Sign-Off.\n"
+        )
+        st.text_area("Draft Utilization Certificate Preview:", value=uc_text, height=260)
+        st.download_button(
+            label="📥 Download Draft UC (.txt)",
+            data=uc_text.encode("utf-8"),
+            file_name=f"{grant['id']}_draft_uc.txt",
+            mime="text/plain",
         )
